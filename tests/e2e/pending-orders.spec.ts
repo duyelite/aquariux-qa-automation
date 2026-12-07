@@ -1,4 +1,4 @@
-import { demoConfig, expect, requireCleanDemo, requireLiveQuote, test } from './fixtures';
+import { clearDemoAccount, demoConfig, expect, requireLiveQuote, test } from './fixtures';
 
 test('pending order types are available and expiry choices are discoverable', async ({ trading }) => {
   const types = await trading.orderTypeOptions();
@@ -23,7 +23,7 @@ test('pending order types are available and expiry choices are discoverable', as
 });
 
 test('limit order can be placed and cancelled from pending orders', async ({ trading }) => {
-  await requireCleanDemo(trading);
+  await clearDemoAccount(trading);
   await requireLiveQuote(trading);
   const placed = await trading.createPending('buy', 'Limit', undefined, 'Good Till Day');
   test.skip(!placed, 'The demo does not accept pending orders in its current market state.');
@@ -38,7 +38,7 @@ test('limit order can be placed and cancelled from pending orders', async ({ tra
 });
 
 test('pending limit price can be modified before cancellation', async ({ trading }) => {
-  await requireCleanDemo(trading);
+  await clearDemoAccount(trading);
   await requireLiveQuote(trading);
   const placed = await trading.createPending('buy', 'Limit');
   test.skip(!placed, 'The demo does not accept pending orders in its current market state.');

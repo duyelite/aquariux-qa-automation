@@ -55,7 +55,7 @@ Python smoke suite:
 pytest -q
 ```
 
-The trading tests use the observed minimum order size and attempt to close or cancel each record they create. They never deposit or withdraw funds. If a test is interrupted after placing an order, check the demo account before rerunning. A market closure or unavailable demo feature is reported as a skip with context.
+Before each test that places or edits trades, the suite verifies the account is marked `DEMO` and clears all existing open positions and pending orders. This also removes demo trades placed manually. The trading tests then use the observed minimum order size and attempt to close or cancel each record they create. They never deposit or withdraw funds. A market closure or unavailable demo feature is reported as a skip with context.
 
 ## Configuration
 

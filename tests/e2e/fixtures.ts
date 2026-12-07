@@ -25,13 +25,66 @@ export async function requireLiveQuote(trading: TradingPage): Promise<void> {
   test.skip(value <= 0, 'The demo market-data feed did not provide a usable quote in this environment.');
 }
 
-export async function requireCleanDemo(trading: TradingPage): Promise<void> {
-  const openText = await trading.page.getByTestId('tab-asset-order-type-open-positions').innerText();
-  const pendingText = await trading.page.getByTestId('tab-asset-order-type-pending-orders').innerText();
-  const openCount = Number(openText.match(/\((\d+)\)/)?.[1] ?? 0);
-  const pendingCount = Number(pendingText.match(/\((\d+)\)/)?.[1] ?? 0);
-  test.skip(
-    openCount > 0 || pendingCount > 0,
-    'The demo account has existing open positions or pending orders; tests leave those records untouched.',
-  );
+export async function clearDemoAccount(trading: TradingPage): Promise<void> {
+  await expect(trading.page.getByText('DEMO', { exact: true })).toBeVisible();
+  const openTab = trading.page.getByTestId('tab-asset-order-type-open-positions');
+  const pendingTab = trading.page.getByTestId('tab-asset-order-type-pending-orders');
+  await expect(openTab).toBeVisible();
+  await expect(pendingTab).toBeVisible();
+
+  const openRows = trading.page.getByTestId('asset-open-column-volume');
+  const pendingRows = trading.page.getByRole('row').filter({
+    hasText: /\b(?:BUY|SELL)\s+(?:LIMIT|STOP)(?:\s+LIMIT)?\b/i,
+  });
+  const readState = async (tab: typeof openTab, rows: typeof openRows, emptyText: RegExp) => {
+    const text = await tab.innerText();
+    const headerCount = Number(text.match(/\((\d+)\)/)?.[1]);
+    expect(Number.isFinite(headerCount), `Could not read record count from: ${text}`).toBe(true);
+    const rowCount = await rows.count();
+    const emptyVisible = await trading.page.getByText(emptyText).isVisible().catch(() => false);
+    return {
+      count: Math.max(headerCount, rowCount),
+      ready: headerCount > 0 || rowCount > 0 || emptyVisible,
+    };
+  };
+
+  const waitForLoadedState = async (tab: typeof openTab, rows: typeof openRows, emptyText: RegExp) => {
+    let state = { count: 0, ready: false };
+    let previous = '';
+    let stablePolls = 0;
+    await expect.poll(async () => {
+      state = await readState(tab, rows, emptyText);
+      const current = `${state.count}:${state.ready}`;
+      stablePolls = current === previous ? stablePolls + 1 : 0;
+      previous = current;
+      return state.ready && stablePolls >= 2 ? current : '';
+    }, { timeout: 20_000, intervals: [500, 1_000] }).not.toBe('');
+    return state;
+  };
+
+  // Bulk actions handle up to 30 records at a time; repeat if the account has more.
+  await trading.openPositionsTab();
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const before = await waitForLoadedState(openTab, openRows, /you have no open positions/i);
+    if (before.count === 0) break;
+    await trading.openPositionsTab();
+    await trading.bulkClose();
+    await expect.poll(async () => (await readState(openTab, openRows, /you have no open positions/i)).count, { timeout: 30_000 }).toBeLessThan(before.count);
+  }
+  await expect.poll(async () => (await readState(openTab, openRows, /you have no open positions/i)).count, { timeout: 10_000 }).toBe(0);
+
+  await trading.pendingOrdersTab();
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const before = await waitForLoadedState(pendingTab, pendingRows, /no pending orders/i);
+    if (before.count === 0) break;
+    await trading.pendingOrdersTab();
+    await trading.bulkDeletePending('All Orders');
+    await expect.poll(async () => (await readState(pendingTab, pendingRows, /no pending orders/i)).count, { timeout: 30_000 }).toBeLessThan(before.count);
+  }
+  await expect.poll(async () => (await readState(pendingTab, pendingRows, /no pending orders/i)).count, { timeout: 10_000 }).toBe(0);
+
+  await trading.selectSymbol(demoConfig.symbol);
+  // Leave the grid on positions so position scenarios can locate the record
+  // immediately after submitting a market order.
+  await trading.openPositionsTab();
 }

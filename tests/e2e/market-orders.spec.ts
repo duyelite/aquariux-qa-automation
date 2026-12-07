@@ -1,8 +1,8 @@
-import { demoConfig, expect, requireCleanDemo, requireLiveQuote, test } from './fixtures';
+import { clearDemoAccount, demoConfig, expect, requireLiveQuote, test } from './fixtures';
 
 for (const direction of ['buy', 'sell'] as const) {
   test(`${direction} market order accepts stop loss and take profit`, async ({ trading }) => {
-    await requireCleanDemo(trading);
+    await clearDemoAccount(trading);
     await requireLiveQuote(trading);
     const placed = await trading.placeMarket(direction, { protection: true });
     test.skip(!placed, 'The demo market is closed or this order entry is unavailable.');
@@ -12,7 +12,7 @@ for (const direction of ['buy', 'sell'] as const) {
     await expect(row).toContainText(/\d/);
 
     // Close the test position so repeated runs do not accumulate demo exposure.
-    await trading.closePositionRow(row);
+    expect(await trading.closePositionRow(row), 'The opened market position should be closable').toBe(true);
     await expect(trading.page.getByText(/Open Positions \(0\)/)).toBeVisible({ timeout: 30_000 });
   });
 }

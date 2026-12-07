@@ -78,6 +78,8 @@ export class TradingPage {
   async orderTypeOptions(): Promise<string[]> {
     const selected = this.page.getByText(/^(Select an option|Market|Limit|Stop|Stop Limit)$/).first();
     await selected.click();
+    // The custom dropdown populates its menu asynchronously after the click.
+    await expect(this.page.getByText('Limit', { exact: true }).last()).toBeVisible({ timeout: 5_000 });
     const names = ['Market', 'Limit', 'Stop', 'Stop Limit'];
     const present: string[] = [];
     for (const name of names) {
@@ -174,24 +176,33 @@ export class TradingPage {
     if (await dialog.count() && await dialog.isVisible()) {
       const amount = dialog.locator('input').first();
       if (!(await amount.count())) return false;
+      const rowVolume = Number((await row.getByTestId('asset-open-column-volume').innerText()).match(/[\d.]+/)?.[0]);
+      if (!(rowVolume > 0)) return false;
       if (partialVolume) {
         await amount.fill(partialVolume);
+        await expect(amount).toHaveValue(partialVolume);
       } else {
         const max = dialog.getByRole('button', { name: /^max$/i });
         if (await max.count()) {
           await max.click();
-        } else {
-          const volume = Number((await row.getByTestId('asset-open-column-volume').innerText()).match(/[\d.]+/)?.[0]);
-          if (!(volume > 0)) return false;
-          await amount.fill(String(volume));
         }
+        // MAX can leave the dialog's numeric input visually populated while
+        // its React form value remains empty. Fill it explicitly to enable Confirm.
+        await amount.fill(String(rowVolume));
+        await expect(amount).toHaveValue(String(rowVolume));
       }
       const confirm = dialog.getByRole('button', { name: /^(confirm|yes|close|ok)$/i }).last();
       if (await confirm.count()) {
+        await expect.poll(() => confirm.isEnabled(), { timeout: partialVolume ? 1_000 : 5_000 })
+          .toBe(true)
+          .catch(() => undefined);
         if (!(await confirm.isEnabled())) return false;
         await confirm.click();
+        await expect(dialog).toBeHidden({ timeout: 30_000 });
+      } else {
+        return false;
       }
-    } else if (partialVolume) {
+    } else {
       return false;
     }
     return true;
@@ -199,10 +210,24 @@ export class TradingPage {
 
   async editPositionProtection(row: Locator, stopLoss: string, takeProfit: string): Promise<boolean> {
     const edit = row.getByTestId('asset-open-button-edit');
-    if (!(await edit.count())) return false;
-    await edit.click();
+    const namedEdit = row.getByRole('button', { name: /edit/i });
+    const buttons = row.locator('button');
+    const buttonCount = await buttons.count();
+    const editButton = (await edit.count())
+      ? edit
+      : (await namedEdit.count())
+        ? namedEdit.first()
+        : buttonCount >= 4
+          ? buttons.nth(1)
+          : namedEdit;
+    if (!(await editButton.count())) return false;
+    await editButton.click();
     const dialog = this.page.getByRole('dialog').last();
-    if (!(await dialog.count()) || !(await dialog.isVisible())) return false;
+    try {
+      await expect(dialog).toBeVisible({ timeout: 5_000 });
+    } catch {
+      return false;
+    }
     const stop = dialog.locator('input[name="stopLoss"]');
     const take = dialog.locator('input[name="takeProfit"]');
     if (!(await stop.count()) || !(await take.count())) return false;
@@ -211,22 +236,40 @@ export class TradingPage {
     const save = dialog.getByRole('button', { name: /save|update|modify/i }).last();
     if (!(await save.count())) return false;
     await save.click();
+    await expect.poll(() => this.page.getByRole('dialog').count(), { timeout: 5_000 }).toBeGreaterThan(1);
+    await this.confirmIfVisible();
     return true;
   }
 
   async editPendingOrderRow(row: Locator, price: string): Promise<boolean> {
     const testIdEdit = row.locator('button[data-testid*="edit"]');
-    const edit = (await testIdEdit.count()) ? testIdEdit.first() : row.getByRole('button', { name: /edit/i });
+    const namedEdit = row.getByRole('button', { name: /edit/i });
+    const buttons = row.locator('button');
+    const buttonCount = await buttons.count();
+    const edit = (await testIdEdit.count())
+      ? testIdEdit.first()
+      : (await namedEdit.count())
+        ? namedEdit.first()
+        : buttonCount >= 2
+          ? buttons.nth(buttonCount - 2)
+          : namedEdit;
     if (!(await edit.count())) return false;
     await edit.click();
     const dialog = this.page.getByRole('dialog').last();
-    if (!(await dialog.count()) || !(await dialog.isVisible())) return false;
-    const orderPrice = dialog.locator('input[name="price"]');
+    const dialogVisible = (await dialog.count()) > 0 && await dialog.isVisible();
+    const orderPrice = dialogVisible
+      ? dialog.locator('input[name="price"]')
+      : row.locator('input[name="price"]');
     if (!(await orderPrice.count())) return false;
     await orderPrice.fill(price);
-    const save = dialog.getByRole('button', { name: /save|update|modify/i }).last();
+    const saveScope = dialogVisible ? dialog : row;
+    const namedSave = saveScope.getByRole('button', { name: /save|update|modify|confirm|apply|done/i });
+    const saveButtons = saveScope.getByRole('button');
+    const save = (await namedSave.count()) ? namedSave.last() : saveButtons.last();
     if (!(await save.count())) return false;
     await save.click();
+    await expect.poll(() => this.page.getByRole('dialog').count(), { timeout: 5_000 }).toBeGreaterThan(1);
+    await this.confirmIfVisible();
     return true;
   }
 
@@ -234,7 +277,10 @@ export class TradingPage {
     const dialog = this.page.getByRole('dialog').last();
     if (!(await dialog.count()) || !(await dialog.isVisible())) return;
     const confirm = dialog.getByRole('button', { name: /^(confirm|yes|close|ok)$/i }).last();
-    if (await confirm.count() && await confirm.isVisible()) await confirm.click();
+    if (await confirm.count() && await confirm.isVisible()) {
+      await confirm.click();
+      await expect(dialog).toBeHidden({ timeout: 20_000 });
+    }
   }
 
   async dismissDialog(): Promise<void> {
@@ -262,13 +308,23 @@ export class TradingPage {
   async bulkClose(): Promise<void> {
     await this.page.getByTestId('bulk-close').click();
     await this.page.getByText('All Positions', { exact: true }).click();
-    await this.confirmIfVisible();
+    const dialog = this.page.getByRole('dialog').last();
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    const confirm = dialog.getByRole('button', { name: /^(confirm|yes|close|ok)$/i }).last();
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(dialog).toBeHidden();
   }
 
   async bulkDeletePending(type: 'Limit Orders' | 'Stop Orders' | 'All Orders' = 'All Orders'): Promise<void> {
     await this.page.getByText('Bulk Delete', { exact: true }).click();
     await this.page.getByText(type, { exact: true }).click();
-    await this.confirmIfVisible();
+    const dialog = this.page.getByRole('dialog').last();
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    const confirm = dialog.getByRole('button', { name: /^(confirm|yes|close|ok)$/i }).last();
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(dialog).toBeHidden();
   }
 
   positionRows(): Locator {

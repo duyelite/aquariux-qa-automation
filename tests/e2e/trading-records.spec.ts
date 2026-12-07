@@ -1,4 +1,4 @@
-import { demoConfig, expect, requireCleanDemo, requireLiveQuote, test } from './fixtures';
+import { clearDemoAccount, demoConfig, expect, requireLiveQuote, test } from './fixtures';
 
 test('transactions and order history views are reachable', async ({ trading }) => {
   await trading.ordersAndDealsTab();
@@ -21,7 +21,7 @@ test('bulk close control is available for open positions', async ({ trading }) =
 });
 
 test('order, deal, open-position, and closed-position records agree on the instrument', async ({ trading }) => {
-  await requireCleanDemo(trading);
+  await clearDemoAccount(trading);
   await requireLiveQuote(trading);
   const placed = await trading.placeMarket('buy');
   test.skip(!placed, 'The demo market is closed or market orders are unavailable.');
