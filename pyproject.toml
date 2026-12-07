@@ -1,0 +1,7 @@
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
+addopts = "-ra"
+markers = [
+    "smoke: low-volume demo account smoke checks",
+    "trading: creates or modifies virtual demo orders/positions",
+]

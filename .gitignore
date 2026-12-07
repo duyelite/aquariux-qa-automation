@@ -1,0 +1,10 @@
+.env
+.venv/
+node_modules/
+playwright-report/
+test-results/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+auth-state.json
+storage-state/
