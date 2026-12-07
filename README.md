@@ -39,6 +39,8 @@ Playwright automation for the Aquariux demo trading platform. The project includ
    playwright install chromium
    ```
 
+GitHub Actions uses the same pnpm lockfile as local development. Add repository secrets named `DEMO_ACCOUNT_ID` and `DEMO_PASSWORD` to run authenticated demo tests in CI; without them, account-dependent tests are skipped.
+
 ## Run
 
 TypeScript end-to-end suite:

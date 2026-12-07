@@ -2,6 +2,7 @@
   "name": "aquariux-demo-trading-automation",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@11.25.0",
   "description": "Playwright automation for the Aquariux demo trading platform",
   "scripts": {
     "test": "playwright test",
